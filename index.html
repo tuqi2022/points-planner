@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>积分兑换规划器</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--ink:#172033;--muted:#667085;--brand:#c7000b;--brand2:#ff6b35;--line:#e4e7ec;--ok:#067647}
+  @media(prefers-color-scheme:dark){:root{--bg:#10131a;--card:#1a1f2b;--ink:#f2f4f7;--muted:#a6b0c3;--line:#2b3345}}
+  *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+  main{max-width:880px;margin:0 auto;padding:28px 18px 48px}
+  .hero{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;border-radius:24px;padding:28px}
+  .hero h1{margin:0 0 8px;font-size:32px}.hero p{margin:0;opacity:.92;line-height:1.6}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}@media(max-width:680px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px}
+  label{display:block;font-size:14px;color:var(--muted);margin:14px 0 6px}label:first-child{margin-top:0}
+  input[type=number]{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font-size:17px}
+  .check{display:flex;gap:10px;align-items:center;margin-top:16px;color:var(--ink);font-size:15px}
+  .big{font-size:42px;font-weight:800;line-height:1.1}.unit{font-size:16px;color:var(--muted);font-weight:500}
+  .row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}
+  .muted{color:var(--muted);line-height:1.65;font-size:14px}.ok{color:var(--ok);font-weight:700}
+  .pill{display:inline-block;padding:5px 10px;border-radius:999px;background:#fff1f0;color:#b42318;margin:3px 4px 3px 0;font-size:14px}
+  @media(prefers-color-scheme:dark){.pill{background:#3a2027;color:#ffb4ab}}
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <h1>积分兑换规划器</h1>
+    <p>把剩余天数、每日任务和一次性任务先算清，再决定积分怎么换成代金券，尽量不浪费临期积分。</p>
+  </section>
+
+  <div class="grid">
+    <section class="card" aria-label="输入">
+      <label for="current">当前积分</label>
+      <input id="current" type="number" min="0" step="10" value="650">
+      <label for="days">剩余可做任务天数</label>
+      <input id="days" type="number" min="0" step="1" value="6">
+      <label for="daily">预计每日积分</label>
+      <input id="daily" type="number" min="0" step="10" value="110">
+      <label for="extra">预计周任务等额外积分</label>
+      <input id="extra" type="number" min="0" step="10" value="270">
+      <label class="check"><input id="monthly" type="checkbox" checked> 包含月度发布作品 +200</label>
+      <label class="check"><input id="oneEach" type="checkbox" checked> 保守估算：每档代金券最多换 1 张</label>
+      <p class="muted">默认数字只是示例，请按自己的任务窗口修改。实际到账、库存和每档限兑规则以活动页面为准。</p>
+    </section>
+
+    <section class="card" aria-live="polite">
+      <div class="muted">预计总积分</div>
+      <div class="big"><span id="projected">0</span> <span class="unit">分</span></div>
+      <div id="combo" style="margin:14px 0"></div>
+      <div class="row"><span>可兑换面额</span><strong id="value">¥0</strong></div>
+      <div class="row"><span>兑换后剩余</span><strong id="left">0 分</strong></div>
+      <div class="row"><span>距离下一档组合</span><strong id="next">—</strong></div>
+      <p id="advice" class="muted"></p>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <h2 style="margin-top:0">怎么读这个结果</h2>
+    <p class="muted">规划器按 50、100、200、500、1000、2000、5000 分七档（对应 5、10、20、50、100、200、500 元）做组合搜索，优先让兑换面额最大，其次让剩余积分最少。它只做规划，不登录账号、不自动兑换，也不保证任务一定判定到账。</p>
+  </section>
+</main>
+<script>
+const tiers = [
+  {points:5000,value:500},{points:2000,value:200},{points:1000,value:100},
+  {points:500,value:50},{points:200,value:20},{points:100,value:10},{points:50,value:5}
+];
+const $ = id => document.getElementById(id);
+const num = id => Math.max(0, Number($(id).value) || 0);
+
+function bestCombo(points, oneEach) {
+  let best = {value:0, used:0, items:[]};
+  function search(i, left, value, items) {
+    if (value > best.value || (value === best.value && points-left > best.used)) {
+      best = {value, used:points-left, items:[...items]};
+    }
+    if (i >= tiers.length) return;
+    const t = tiers[i];
+    const maxCount = oneEach ? Math.min(1, Math.floor(left/t.points)) : Math.floor(left/t.points);
+    for (let c=maxCount;c>=0;c--) {
+      search(i+1, left-c*t.points, value+c*t.value, c ? [...items,{...t,count:c}] : items);
+    }
+  }
+  search(0, points, 0, []);
+  return best;
+}
+
+function nextThreshold(points, oneEach, currentValue) {
+  for (let p=points+10; p<=points+5000; p+=10) {
+    if (bestCombo(p, oneEach).value > currentValue) return p-points;
+  }
+  return null;
+}
+
+function render() {
+  const projected = num('current') + num('days')*num('daily') + num('extra') + ($('monthly').checked ? 200 : 0);
+  const oneEach = $('oneEach').checked;
+  const best = bestCombo(projected, oneEach);
+  const left = projected - best.used;
+  const gap = nextThreshold(projected, oneEach, best.value);
+  $('projected').textContent = projected.toLocaleString('zh-CN');
+  $('value').textContent = '¥' + best.value;
+  $('left').textContent = left.toLocaleString('zh-CN') + ' 分';
+  $('next').textContent = gap === null ? '已到当前估算上限' : '还差 ' + gap + ' 分';
+  $('combo').innerHTML = best.items.length
+    ? best.items.map(x => `<span class="pill">${x.value} 元券 × ${x.count}</span>`).join('')
+    : '<span class="muted">还不够换最低档 5 元券（50 分）。</span>';
+  $('advice').innerHTML = gap === null
+    ? '<span class="ok">当前估算下已经没有更高组合。</span>兑换前仍要核对库存、限兑和券有效期。'
+    : `如果再多 <strong>${gap} 分</strong>，兑换面额还能再上一档；先看剩余任务里有没有低成本的补分项。`;
+}
+document.querySelectorAll('input').forEach(el => el.addEventListener('input', render));
+render();
+</script>
+</body>
+</html>
